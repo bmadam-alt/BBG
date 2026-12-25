@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bola Bola Garis</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1F1F1F">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="claude:search" content="Bola Bola Garis, game sejajarkan empat bola di browser untuk dua pemain bergantian di satu layar. Jatuhkan keping dan sejajarkan empat. Ada papan skor dan tombol urungkan.">
+<style>
+:root{box-sizing:border-box;--bg:#eef2f7;--ink:#14213d;--board:#1F1F1F;--hole:#eef2f7;--a:#0072B2;--b:#F0E442;color-scheme:light;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10172a;--ink:#eef2f7;--hole:#10172a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10172a;--ink:#eef2f7;--hole:#10172a;color-scheme:dark}
+*{box-sizing:inherit;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;padding:20px 12px;text-align:center}
+main{max-width:min(460px,100%);margin:auto;display:grid;gap:14px}
+h1{font-size:2rem;font-weight:900}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#05070a;color:#fff;border:5px solid #6b7280;border-radius:10px;padding:8px;font-weight:800}
+.score b{display:block;font:800 3.2rem/1.1 'Courier New',monospace;color:#ffb000;text-shadow:0 0 10px #ff8c00;background:#161a20;border-radius:6px;margin-top:4px}
+.score p{grid-column:1/-1;min-height:1.4em;font:700 1.1rem 'Courier New',monospace;color:#4ade80;text-shadow:0 0 8px #22c55e}
+#opts{flex-wrap:nowrap;font-size:.8rem;gap:12px;white-space:nowrap}
+i{display:inline-block;width:18px;height:18px;border-radius:50%}
+#status{font-size:1.2rem;font-weight:700;min-height:1.5em}
+#board{display:grid;grid-template-columns:repeat(7,1fr);background:var(--board);padding:8px;border-radius:14px}
+.col{display:grid;gap:6px;padding:3px;background:none;border:0;cursor:pointer;border-radius:8px}
+.col:hover:not(:disabled),.col:focus-visible{background:#fff3}
+.col:disabled{cursor:default}
+.cell{display:block;aspect-ratio:1;border-radius:50%;background:#000;box-shadow:inset 0 0 0 2px #6b7280}
+.p1{background:var(--a)}.p2{background:var(--b)}
+.new{animation:drop .3s ease-in}
+.win{outline:4px solid #fff;outline-offset:-4px}
+@keyframes drop{from{transform:translateY(calc(var(--r) * -115%))}}
+.p1{background-image:radial-gradient(circle,#fff 0 18%,#0000 20%)}
+.p2{background-image:radial-gradient(circle,#0000 0 28%,#1F1F1F 30% 42%,#0000 44%)}
+#board{border:2px solid #6b7280}
+.spin{animation:orbit .6s linear 3}
+.new.spin{animation:drop .3s ease-in,orbit .6s linear .3s 3}
+@keyframes orbit{from{transform:rotate(0) translateX(9px) rotate(0)}50%{scale:1.15}to{transform:rotate(360deg) translateX(9px) rotate(-360deg)}}
+@media(prefers-reduced-motion:reduce){.new,.spin,.new.spin{animation:none}}
+.act{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.act button{font:600 .95rem system-ui;padding:10px 14px;border-radius:8px;border:2px solid var(--ink);background:none;color:var(--ink);cursor:pointer}
+.act button:disabled{opacity:.4}
+#btns{flex-wrap:nowrap;gap:4px}
+#btns button{flex:1 1 auto;white-space:nowrap;font-size:.75rem;padding:10px 4px}
+</style>
+</head>
+<body>
+<main>
+<h1>Bola Bola Garis</h1>
+<div class="score"><div><i class="p1"></i> BIRU<b id="s1">0</b></div><div><i class="p2"></i> KUNING<b id="s2">0</b></div><p id="time"></p></div>
+<p id="status" aria-live="polite"></p>
+<div class="act" id="opts" style="align-items:center"><label>Waktu <select id="limit" style="font:inherit;padding:4px"><option value="15">15 detik</option><option value="30">30 detik</option><option value="60" selected>1 menit</option><option value="120">2 menit</option><option value="300">5 menit</option><option value="0">Tanpa batas</option></select></label><label>Level komputer <select id="level" style="font:inherit;padding:4px"><option value="1">Mudah</option><option value="2" selected>Sedang</option><option value="3">Sulit</option></select></label></div>
+<div id="board"></div>
+<canvas id="fx" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
+<div class="act" id="btns"><button id="mute" aria-label="Suara">🔊</button><button id="mode">Lawan komputer</button><button id="undo">Urungkan</button><button id="again">Ronde baru</button><button id="reset">Nolkan</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),N=['','Biru','Kuning'];
+let vs=false,timer,raf,fxT,clock,audio,muted=false;
+function tone(f,to,at,len,type='sine'){
+ if(muted)return;
+ try{
+  audio=audio||new(window.AudioContext||window.webkitAudioContext)();audio.resume();
+  const t=audio.currentTime+at,o=audio.createOscillator(),v=audio.createGain();
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len);
+  v.gain.setValueAtTime(.25,t);v.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(v);v.connect(audio.destination);o.start(t);o.stop(t+len);
+ }catch(e){}
+}
+const dropSound=()=>{tone(600,180,0,.18);tone(160,90,.2,.1,'triangle')};
+const winSound=()=>[523,659,784,1047,784,1047].forEach((f,i)=>tone(f,f,.35+i*.15,i==5?.6:.18,'triangle'));
+function countdown(note=''){
+ clearInterval(clock);
+ const sec=+$('limit').value,end=Date.now()+sec*1000;
+ const show=()=>{
+  const s=Math.max(0,Math.ceil((end-Date.now())/1000));
+  $('time').textContent=note+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+  if(!s){clearInterval(clock);tone(220,110,0,.4,'sawtooth');turn=3-turn;draw();think('Waktu habis, giliran pindah. ')}
+ };
+ $('time').textContent='';
+ if(sec&&!over&&!bot()){clock=setInterval(show,250);show()}
+}
+const order=[3,2,4,1,5,0,6];
+const low=c=>{let r=5;while(r>=0&&g[r][c])r--;return r};
+function value(p){
+ let v=0;
+ for(let r=0;r<6;r++)for(let c=0;c<7;c++)for(const[dr,dc]of[[0,1],[1,0],[1,1],[1,-1]]){
+  if(g[r+dr*3]?.[c+dc*3]===undefined)continue;
+  let a=0,b=0;
+  for(let k=0;k<4;k++){const x=g[r+dr*k][c+dc*k];if(x==p)a++;else if(x)b++}
+  if(!b)v+=[0,1,5,30,0][a];if(!a)v-=[0,1,6,45,0][b];
+ }
+ return v;
+}
+function search(d,a,b,p){
+ let best=-Infinity;
+ for(const c of order){
+  const r=low(c);if(r<0)continue;
+  g[r][c]=p;
+  const v=line(r,c)?1e6+d:d==1?value(p):-search(d-1,-b,-a,3-p);
+  g[r][c]=0;
+  best=Math.max(best,v);a=Math.max(a,v);if(a>=b)break;
+ }
+ return best==-Infinity?0:best;
+}
+function computer(){
+ const level=+$('level').value;
+ if(level==1){
+  const open=order.filter(c=>low(c)>=0);
+  const wins=p=>open.find(c=>{const r=low(c);g[r][c]=p;const w=line(r,c);g[r][c]=0;return w});
+  let c=wins(2);
+  if(c===undefined&&Math.random()<.5)c=wins(1);
+  return play(c??open[Math.random()*open.length|0],true);
+ }
+ let best=-Infinity,pick;
+ for(const c of order){
+  const r=low(c);if(r<0)continue;
+  g[r][c]=2;
+  const v=line(r,c)?1e7:-search(level==3?6:2,-Infinity,Infinity,1);
+  g[r][c]=0;
+  if(pick===undefined||v>best){best=v;pick=c}
+ }
+ play(pick,true);
+}
+const bot=()=>vs&&turn==2&&!over;
+function think(note){clearTimeout(timer);countdown(note);if(bot())timer=setTimeout(computer,450)}
+function stopFx(){clearTimeout(fxT);cancelAnimationFrame(raf);const k=$('fx');k.getContext('2d').clearRect(0,0,k.width,k.height)}
+function boom(){
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ const k=$('fx'),x=k.getContext('2d'),W=k.width=innerWidth,H=k.height=innerHeight;
+ let bits=[],f=0;
+ (function tick(){
+  if(f%18==0&&f<130){
+   const px=W*(.15+Math.random()*.7),py=H*(.15+Math.random()*.45),h=Math.random()*360;
+   for(let i=0;i<70;i++){const t=Math.random()*7,s=1+Math.random()*6;bits.push({x:px,y:py,u:Math.cos(t)*s,v:Math.sin(t)*s,h:h+Math.random()*50,l:60})}
+  }
+  x.clearRect(0,0,W,H);
+  bits=bits.filter(p=>p.l-->0);
+  for(const p of bits){p.x+=p.u;p.y+=p.v;p.u*=.97;p.v=p.v*.97+.12;x.globalAlpha=p.l/60;x.fillStyle=`hsl(${p.h} 90% 55%)`;x.beginPath();x.arc(p.x,p.y,3.5,0,7);x.fill()}
+  x.globalAlpha=1;
+  if(++f<200)raf=requestAnimationFrame(tick);else x.clearRect(0,0,W,H);
+ })();
+}
+let g,moves,turn,over,win,starter=1,score=[0,0,0];
+const cols=Array.from({length:7},(_,c)=>{const b=document.createElement('button');b.className='col';b.onclick=()=>play(c);$('board').append(b);return b});
+function line(r,c){
+ for(const[dr,dc]of[[0,1],[1,0],[1,1],[1,-1]]){
+  const L=[[r,c]];
+  for(const s of[1,-1])for(let k=1;g[r+dr*k*s]?.[c+dc*k*s]===g[r][c];k++)L.push([r+dr*k*s,c+dc*k*s]);
+  if(L.length>=4)return L;
+ }
+}
+function draw(last){
+ cols.forEach((b,c)=>{
+  b.innerHTML=g.map((row,r)=>{const w=win?.some(p=>p[0]==r&&p[1]==c);return `<span class="cell${row[c]?' p'+row[c]:''}${last&&last[0]==r&&last[1]==c?' new':''}${w?' win':''}${win&&row[c]?' spin':''}" style="--r:${r+1}"></span>`}).join('');
+  b.disabled=over||!!g[0][c]||bot();
+  b.setAttribute('aria-label',`Kolom ${c+1}, isi: ${g.map(x=>N[x[c]]).filter(Boolean).join(', ')||'kosong'}`);
+ });
+ const who=vs?(turn==2?'Komputer':'Kamu'):N[turn];
+ $('status').textContent=win?`💥 ${who} menang!`:over?'Seri, papan penuh.':bot()?'Komputer sedang berpikir…':`Giliran ${vs?'kamu (Biru)':who}`;
+ $('s1').textContent=score[1];$('s2').textContent=score[2];
+ $('undo').disabled=!moves.some(([r,c])=>!vs||g[r][c]==1);
+}
+function play(c,auto){
+ if(over||g[0][c]||(bot()&&!auto))return;
+ let r=5;while(g[r][c])r--;
+ g[r][c]=turn;moves.push([r,c]);
+ win=line(r,c);
+ dropSound();
+ if(win){over=true;score[turn]++;winSound();if(!vs||turn==1)fxT=setTimeout(boom,2100)}
+ else if(moves.length==42)over=true;
+ else turn=3-turn;
+ draw([r,c]);think();
+}
+function start(){g=Array.from({length:6},()=>Array(7).fill(0));moves=[];turn=starter;over=false;win=null;stopFx();draw();think()}
+$('undo').onclick=()=>{
+ if(!moves.length)return;
+ clearTimeout(timer);stopFx();
+ if(win)score[turn]--;
+ const back=()=>{const[r,c]=moves.pop();turn=g[r][c];g[r][c]=0};
+ back();while(vs&&turn==2&&moves.length)back();
+ over=false;win=null;draw();think();
+};
+$('again').onclick=()=>{if(over)starter=3-starter;start()};
+$('reset').onclick=()=>{score=[0,0,0];start()};
+$('limit').onchange=()=>countdown();
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'🔇':'🔊'};
+$('mode').onclick=()=>{vs=!vs;$('mode').textContent=vs?'Main berdua':'Lawan komputer';score=[0,0,0];starter=1;start()};
+addEventListener('keydown',e=>{if(e.key>='1'&&e.key<='7')play(e.key-1)});
+start();
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>
